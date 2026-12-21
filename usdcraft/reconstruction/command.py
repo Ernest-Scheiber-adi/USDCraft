@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
+import shlex
+import shutil
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -37,6 +40,7 @@ from usdcraft.pipeline.refusal import AuthorBlockedError, write_refusal
 from usdcraft.pipeline.runtime import _codex_executable, current_main_codex_runtime
 from usdcraft.reconstruction.author import run_reconstruction_author
 from usdcraft.reconstruction.contract import (
+    AuthorCli,
     ReconstructionEvidenceBundle,
     ReconstructionInputIdentity,
     ReconstructionPreflight,
@@ -62,8 +66,8 @@ from usdcraft.reconstruction.observation import (
     run_image_observation,
 )
 from usdcraft.reconstruction.persist import (
-    CODEX_RECONSTRUCTION_AUTHORING,
     REVISION_ID,
+    agent_cli_reconstruction_authoring,
     persist_reconstruction,
 )
 from usdcraft.reconstruction.prompt import build_reconstruction_author_prompt
@@ -89,6 +93,14 @@ from usdcraft.stagetime import STAGE_TRACE_FILENAME, StageTimer
 from usdcraft.training.record import annotate_promoted_record
 
 PIPELINE_LABEL = "Reconstruction Codex"
+
+
+def _pipeline_label(author_cli: str) -> str:
+    """The label on a run's progress lines and stage trace, naming the arm that runs it."""
+
+    return PIPELINE_LABEL if author_cli == "codex" else f"Reconstruction {author_cli.capitalize()}"
+
+
 AXIAL_PAYLOAD_DIRNAME = "axial_checks"
 
 
@@ -98,6 +110,61 @@ class ReconstructionApprovalError(RuntimeError):
 
 class ReconstructionInputChangedError(RuntimeError):
     pass
+
+
+class ReconstructionAuthorCliError(ValueError):
+    """The request asks an agent-CLI arm for something only the Codex arm provides."""
+
+
+def _author_cli_executable(author_cli: str, environ: Mapping[str, str] | None) -> str:
+    """The executable of the agent CLI that runs the Author, resolved like the Codex one."""
+
+    if author_cli == "codex":
+        return _codex_executable(environ)
+    if author_cli != "claude":
+        raise ReconstructionAuthorCliError(f"Unknown Reconstruction author CLI: {author_cli!r}.")
+    from usdcraft.pipeline.claude import claude_executable
+
+    env = os.environ if environ is None else environ
+    configured = claude_executable(env)
+    resolved = shutil.which(configured, path=env.get("PATH"))
+    if resolved is not None:
+        return str(Path(resolved).resolve())
+    if "/" in configured or "\\" in configured:
+        return str(Path(configured).expanduser().resolve())
+    return configured
+
+
+def _require_supported_by_author_cli(
+    author_cli: str,
+    *,
+    model: str | None,
+    reasoning: str | None,
+    mesh_cleanup: bool,
+    image_observation: bool,
+) -> None:
+    """Refuse, before anything runs, what the first version of a new agent-CLI arm lacks.
+
+    These steps start Codex themselves (model selection from Codex's own state, the mesh-cleanup
+    Agent, the image-observation Agent); they are refused instead of silently run through Codex.
+    """
+
+    if author_cli == "codex":
+        return
+    command = f"reconstruction-{author_cli}"
+    if model is None or reasoning is None:
+        raise ReconstructionAuthorCliError(f"{command} requires both --model and --reasoning.")
+    if mesh_cleanup:
+        raise ReconstructionAuthorCliError(f"{command} does not support --mesh-cleanup yet.")
+    if image_observation:
+        raise ReconstructionAuthorCliError(f"{command} does not support --image-observation yet.")
+    if author_cli == "claude":
+        from usdcraft.pipeline.claude import CLAUDE_EFFORT_LEVELS
+
+        if reasoning not in CLAUDE_EFFORT_LEVELS:
+            raise ReconstructionAuthorCliError(
+                f"{command} --reasoning must be one of {', '.join(sorted(CLAUDE_EFFORT_LEVELS))}."
+            )
 
 
 class ReconstructionBlockedError(AuthorBlockedError):
@@ -393,7 +460,7 @@ def _build_reconstruction_preprocessing(
     are generated during preprocessing.
     """
 
-    timer = stage_timer or StageTimer(pipeline=PIPELINE_LABEL, log=None)
+    timer = stage_timer or StageTimer(pipeline=_pipeline_label(preflight.author_cli), log=None)
     _verify_frozen_inputs(preflight, run_workspace)
     request = preflight.request
     source_input = _source_input(request, path=run_workspace.frozen_inputs.source_path)
@@ -526,12 +593,13 @@ class ReconstructionResult:
     model_path: Path | None
     workspace_dir: Path | None
     warnings: tuple[str, ...] = ()
+    provider: str = "codex-cli"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
             "pipeline": "reconstruction",
-            "provider": "codex-cli",
+            "provider": self.provider,
             "run_id": self.run_id,
             "record_id": self.record_id,
             "record_dir": str(self.record_dir) if self.record_dir is not None else None,
@@ -589,6 +657,7 @@ def preflight_reconstruction(
     codex_home: Path | None = None,
     image_observation: bool = False,
     photo_evidence: Path | None = None,
+    author_cli: AuthorCli = "codex",
 ) -> ReconstructionPreflight:
     """Build one zero-write Codex-arm Reconstruction plan and validate the complete source closure.
 
@@ -598,6 +667,13 @@ def preflight_reconstruction(
     """
 
     resolved_repo = Path(repo_root).expanduser().resolve()
+    _require_supported_by_author_cli(
+        author_cli,
+        model=model,
+        reasoning=reasoning,
+        mesh_cleanup=bool(mesh_cleanup),
+        image_observation=bool(image_observation),
+    )
     runtime = _resolve_runtime(
         model=model,
         reasoning=reasoning,
@@ -644,11 +720,12 @@ def preflight_reconstruction(
         source_dependencies=source_dependencies,
         semantic_image=semantic_identity,
         scaffold=scaffold,
-        codex_executable=_codex_executable(environ),
+        codex_executable=_author_cli_executable(author_cli, environ),
         python_executable=str(Path(sys.executable).expanduser().absolute()),
         keep_workspace=bool(keep_workspace),
         fingerprint="",
         photo_evidence=resolve_photo_evidence(request),
+        author_cli=author_cli,
     )
     return replace(draft, fingerprint=fingerprint_reconstruction_preflight(draft))
 
@@ -679,6 +756,13 @@ def resolve_reconstruction_scale(
     if not inspection.suspected_unit_normalized:
         return ReconstructionScaleResolution(
             preflight, inspection, None, inspection.meters_per_unit_source
+        )
+    if preflight.author_cli != "codex":
+        # The estimate is a Codex vision call; this arm does not have its own yet.
+        raise ReconstructionAuthorCliError(
+            f"The source's {inspection.longest_extent_units:.3f}-unit longest side looks "
+            f"unit-normalized and reconstruction-{preflight.author_cli} cannot estimate its size "
+            "yet; pass --meters-per-unit."
         )
     try:
         estimate = estimate_subject_scale_via_codex(
@@ -786,7 +870,8 @@ def execute_reconstruction_author(
         scale_note=scale_note,
     )
     timer = stage_timer or StageTimer(
-        pipeline=PIPELINE_LABEL, trace_path=run_workspace.root / STAGE_TRACE_FILENAME
+        pipeline=_pipeline_label(preflight.author_cli),
+        trace_path=run_workspace.root / STAGE_TRACE_FILENAME,
     )
     with timer.stage("author"):
         codex_result = run_reconstruction_author(
@@ -796,6 +881,9 @@ def execute_reconstruction_author(
             source_usd_path=evidence.normalized_source_path,
             executable=preflight.codex_executable,
             process_runner=process_runner,
+            author_cli=preflight.author_cli,
+            # Every command the task quotes starts with this prefix.
+            allowed_shell_prefixes=(shlex.join((python, "-m", "usdcraft.cli")),),
         )
     if codex_result.final_message.status is CodexCompletionStatus.BLOCKED:
         summary = codex_result.final_message.summary
@@ -805,7 +893,7 @@ def execute_reconstruction_author(
             refusal_path=record_reconstruction_refusal(
                 preflight,
                 run_workspace,
-                arm="codex",
+                arm=preflight.author_cli,
                 reason=summary,
                 model=preflight.request.runtime.model_id,
                 reasoning_effort=preflight.request.runtime.reasoning_effort,
@@ -819,6 +907,7 @@ def execute_reconstruction_author(
         "elapsed_seconds": round(codex_result.elapsed_seconds, 6),
         "final_status": codex_result.final_message.status.value,
         "final_summary": codex_result.final_message.summary,
+        **_author_cli_report(preflight.author_cli, codex_result),
         **author_runtime_metadata(
             preflight=preflight,
             workspace=workspace,
@@ -839,6 +928,16 @@ def execute_reconstruction_author(
         runtime_report=runtime_report,
         warnings=tuple(artifacts.warnings),
     )
+
+
+def _author_cli_report(author_cli: str, result: CodexRunResult) -> dict[str, object]:
+    """What a non-Codex agent CLI reported about its own run; nothing for the Codex arm."""
+
+    if author_cli == "claude":
+        from usdcraft.pipeline.claude import claude_run_summary
+
+        return {"author_cli": author_cli, "claude": claude_run_summary(result.stdout)}
+    return {}
 
 
 def _attach_reconstruction_failure_context(
@@ -894,9 +993,9 @@ def execute_reconstruction(
         approved_fingerprint=preflight.fingerprint if direct else (approved_fingerprint or ""),
     )
     stage_timer = (
-        StageTimer(pipeline=PIPELINE_LABEL, log=progress)
+        StageTimer(pipeline=_pipeline_label(preflight.author_cli), log=progress)
         if progress is not None
-        else StageTimer(pipeline=PIPELINE_LABEL)
+        else StageTimer(pipeline=_pipeline_label(preflight.author_cli))
     )
     scale = resolve_reconstruction_scale(
         preflight, environ=environ, process_runner=scale_process_runner
@@ -940,7 +1039,7 @@ def execute_reconstruction(
             runtime=resolved.request.runtime,
             runtime_report=runtime_report,
             artifacts=author.artifacts,
-            authoring=CODEX_RECONSTRUCTION_AUTHORING,
+            authoring=agent_cli_reconstruction_authoring(resolved.author_cli),
             timer=stage_timer,
             persist_runner=persist_reconstruction,
         )
@@ -965,6 +1064,7 @@ def execute_reconstruction(
         model_path=record_dir / "revisions" / REVISION_ID / "model.py",
         workspace_dir=retained,
         warnings=tuple(warnings),
+        provider=agent_cli_reconstruction_authoring(resolved.author_cli).provider,
     )
 
 

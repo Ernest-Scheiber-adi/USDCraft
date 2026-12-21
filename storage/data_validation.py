@@ -33,10 +33,12 @@ _RUNTIME_PROJECTION_KEYS = (
     "runtime_source",
     "selection_source",
 )
-# Each authoring harness publishes under its own provider identities: the Codex arm is always
-# `codex-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
+# Each authoring harness publishes under its own provider identities: an agent-CLI arm is always
+# `<cli>-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
 _HARNESS_PROVIDERS: dict[str, tuple[str, ...]] = {
     "codex": ("codex-cli",),
+    "claude": ("claude-cli",),
+    "copilot": ("copilot-cli",),
     "provider": ("nvidia", "openai"),
 }
 
@@ -626,7 +628,8 @@ class _CanonicalDataValidator:
         agent_harness = record.get("agent_harness")
         allowed_providers = _HARNESS_PROVIDERS.get(str(agent_harness))
         if allowed_providers is None:
-            self._error(record_path, "agent_harness must be 'codex' or 'provider'")
+            choices = ", ".join(repr(value) for value in _HARNESS_PROVIDERS)
+            self._error(record_path, f"agent_harness must be one of {choices}")
             agent_harness, expected_provider = "codex", _HARNESS_PROVIDERS["codex"][0]
         else:
             provider = record.get("provider")

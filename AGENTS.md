@@ -106,6 +106,9 @@ Inputs: a source mesh and `--image` with a photo of the same object; optionally 
   [`usdcraft/reconstruction/README.md`](usdcraft/reconstruction/README.md#reconstruction-csv)).
 - **Via Codex:** `usdcraft reconstruction-codex`, with the confirmation steps below or `--direct`;
   `reconstruction-codex-batch <csv>` for a CSV.
+- **Via Claude Code:** `usdcraft reconstruction-claude ... --model <model> --reasoning <effort>`,
+  with the same confirmation steps or `--direct`; no batch command. Limits:
+  [`usdcraft/reconstruction/README.md`](usdcraft/reconstruction/README.md#running-with-claude-code).
 
 ## Confirming a Codex run
 

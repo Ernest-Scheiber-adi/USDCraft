@@ -44,6 +44,37 @@ uv run usdcraft reconstruction-codex mesh.glb --image photo.jpg --model <model> 
 uv run usdcraft reconstruction-codex-batch rows.csv --model <model> --reasoning <effort>
 ```
 
+## Running with Claude Code
+
+`reconstruction-claude` runs the same Author through the Claude Code CLI, on your Claude Code
+sign-in (no API key). It prints the same summary and fingerprint first; confirm with
+`--confirm-reconstruction <fingerprint>` or start with `--direct`.
+
+```bash
+uv run usdcraft reconstruction-claude mesh.glb --image photo.jpg --model sonnet --reasoning medium --direct
+```
+
+- **Prerequisites:** Claude Code installed and signed in for the user that runs USDCraft. The
+  executable is `claude` on the `PATH`, or the path in `USDCRAFT_CLAUDE_BIN`.
+- **Required options:** `--model` (a Claude Code model name or alias) and `--reasoning` (`low`,
+  `medium`, `high`, `xhigh` or `max`). There is no Codex session to inherit them from.
+- **Not supported yet:** `--mesh-cleanup`, `--image-observation`, the batch command, and the
+  automatic scale estimate. A mesh without units whose size looks normalized fails with a request
+  to pass `--meters-per-unit`. None of these fall back to Codex or the API.
+- **Confinement:** Codex runs the Author in an OS sandbox. Claude Code runs with permission rules
+  instead: its file tools are limited to the run's workspace (the repository's `sdk/` is readable,
+  not writable), and its shell runs only `python -m usdcraft.cli ...` commands. Free-form Python,
+  other programs, pipes and redirection are refused, and nothing prompts. The `usdcraft` commands
+  themselves are trusted, as is the compiled `model.py`.
+- **Images:** Claude Code cannot attach images to a headless run, so the task starts with a note
+  telling the Author to open the staged image files itself.
+- **Record:** stored with `agent_harness` `claude` and `provider` `claude-cli`; the traces are
+  `claude_events.jsonl` (the event stream in the Codex event shape, each original event kept under
+  `claude_event`), `claude_timeline.jsonl`, `claude_final.json`, `claude_stderr.log` and
+  `claude_task.md`. `runtime_report.claude` holds the model that served the run, the turn count,
+  the cost the CLI reported and every refused tool call. The viewer lists the record but does not
+  yet show a harness label for it.
+
 ## Reconstruction CSV
 
 Both batch commands read one object per row; paths resolve from the CSV's folder and empty cells

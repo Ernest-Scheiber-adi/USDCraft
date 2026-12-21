@@ -146,9 +146,12 @@ class CodexTraceRecorder:
         capture_mode: TraceCaptureMode,
         wall_clock: Callable[[], datetime] | None = None,
         monotonic_clock: Callable[[], float] | None = None,
+        trace_prefix: str = "codex",
     ) -> None:
         self.workspace = workspace
         self.capture_mode = capture_mode
+        # Prefix of the archived trace names the timeline refers to (`<prefix>_events.jsonl`).
+        self.trace_prefix = trace_prefix
         self._root = workspace.root.resolve()
         self._wall_clock = wall_clock or (lambda: datetime.now(timezone.utc))
         self._monotonic_clock = monotonic_clock or time.monotonic
@@ -190,7 +193,7 @@ class CodexTraceRecorder:
                     task_file_error = None
                 workspace_file: dict[str, object] = {
                     "path": "TASK.md",
-                    "persisted_trace_path": "codex_task.md",
+                    "persisted_trace_path": f"{self.trace_prefix}_task.md",
                     "exists": task_file_bytes is not None,
                 }
                 if task_file_bytes is not None:
@@ -310,7 +313,7 @@ class CodexTraceRecorder:
                     now_monotonic=now_monotonic,
                 )
                 stream: dict[str, object] = {
-                    "file": "codex_stderr.log",
+                    "file": f"{self.trace_prefix}_stderr.log",
                     "line_sequence": self._stderr_sequence,
                     "offset_bytes": offset,
                     "length_bytes": len(raw_bytes),
@@ -409,7 +412,7 @@ class CodexTraceRecorder:
             now_monotonic=now_monotonic,
         )
         record["stream"] = {
-            "file": "codex_events.jsonl",
+            "file": f"{self.trace_prefix}_events.jsonl",
             "line_sequence": self._stdout_sequence,
             "offset_bytes": offset,
             "length_bytes": len(raw_bytes),
