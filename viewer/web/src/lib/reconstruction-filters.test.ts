@@ -150,6 +150,16 @@ describe("reconstruction filters", () => {
     ).toEqual(["none"]);
   });
 
+  it("filters records by the Copilot authoring source", () => {
+    const copilot = record({ record_id: "copilot", agent_harness: "copilot" });
+    expect(
+      filterReconstructionRecords([HIGH, MID, NONE, copilot], {
+        ...DEFAULT_RECONSTRUCTION_FILTERS,
+        sourceFilter: "copilot",
+      }).map((item) => item.record_id),
+    ).toEqual(["copilot"]);
+  });
+
   it("sorts by recall with undiagnosed records last, and by rating", () => {
     const all = [MID, NONE, HIGH];
     expect(sortReconstructionRecords(all, "recall_desc").map((r) => r.record_id)).toEqual([

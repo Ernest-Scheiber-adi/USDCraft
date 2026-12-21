@@ -40,7 +40,7 @@ export type InspectorRecordSummary = {
   updated_at?: string | null;
   provider?: string | null;
   model_id?: string | null;
-  agent_harness?: "codex" | "provider" | null;
+  agent_harness?: "codex" | "claude" | "copilot" | "provider" | null;
   runtime_source?: string | null;
   api_style?: ProviderApiStyle | null;
   image_observation?: string | null;
@@ -220,7 +220,10 @@ export function buildInspectorMetadataPresentation(
     runtimeHeading: options.runtimeHeading ?? pipelineRuntimeHeading(summary.pipeline),
     runSettings: options.runSettings ?? commonRunSettings(summary),
     provider:
-      summary.provider ?? (summary.agent_harness === "codex" ? "codex-cli" : null),
+      summary.provider ??
+      (summary.agent_harness && summary.agent_harness !== "provider"
+        ? `${summary.agent_harness}-cli`
+        : null),
     inputTokens: summary.input_tokens ?? null,
     outputTokens: summary.output_tokens ?? null,
     totalCostUsd: summary.total_cost_usd ?? null,

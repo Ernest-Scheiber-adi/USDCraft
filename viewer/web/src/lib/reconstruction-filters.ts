@@ -18,7 +18,7 @@ import type { ReconstructionRecordSummary } from "@/lib/types";
 
 export const UNKNOWN_VALUE_FILTER = "__unknown__";
 
-export type ReconstructionSourceFilter = "codex" | "provider" | null;
+export type ReconstructionSourceFilter = "codex" | "claude" | "copilot" | "provider" | null;
 export type ReconstructionRatingFilter = 1 | 2 | 3 | 4 | 5 | "unrated" | null;
 /** AXIAL recall bands of the last `check_axial` call; `none` = no diagnostic on the record. */
 export type ReconstructionRecallFilter = "high" | "mid" | "low" | "none" | null;

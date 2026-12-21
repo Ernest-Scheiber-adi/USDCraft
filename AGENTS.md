@@ -106,6 +106,17 @@ Inputs: a source mesh and `--image` with a photo of the same object; optionally 
   [`usdcraft/reconstruction/README.md`](usdcraft/reconstruction/README.md#reconstruction-csv)).
 - **Via Codex:** `usdcraft reconstruction-codex`, with the confirmation steps below or `--direct`;
   `reconstruction-codex-batch <csv>` for a CSV.
+- **Via GitHub Copilot CLI:** `usdcraft reconstruction-copilot` requires an authenticated Copilot
+  CLI, plus explicit `--model` and `--reasoning`. It uses the CLI's OS sandbox for shell commands;
+  on Linux, first check its required host/container prerequisites with `copilot help sandbox`.
+  The sandbox must be configured to grant the checked-out USDCraft source root read-only access
+  (`sandbox.userPolicy.filesystem.readonlyPaths`) so its CLI can import the project code. Do not
+  grant that checkout read/write access; remove credentials from it or explicitly deny their paths
+  before granting read access. The run workspace is the only project path that needs writes.
+  Each run uses the Copilot CLI's minimum 30-credit cap.
+  This first version refuses `--mesh-cleanup` and `--image-observation`; if scale estimation would
+  otherwise run, pass `--meters-per-unit`. It does not fall back to Codex or the API and has no
+  batch command.
 
 ## Confirming a Codex run
 

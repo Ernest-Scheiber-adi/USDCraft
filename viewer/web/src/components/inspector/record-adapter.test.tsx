@@ -162,6 +162,22 @@ describe("inspector record adapters", () => {
     expect(html).not.toContain("Reasoning effort</span><span class=\"prop-value");
   });
 
+  it("projects Copilot's provider identity and CLI label", () => {
+    const presentation = buildInspectorMetadataPresentation(
+      summary({
+        pipeline: "reconstruction",
+        provider: null,
+        agent_harness: "copilot",
+        runtime_source: "explicit_reconstruction_request",
+      }),
+    );
+    const rows = Object.fromEntries(presentation.runSettings.map((row) => [row.key, row.value]));
+
+    expect(presentation.provider).toBe("copilot-cli");
+    expect(rows.arm).toBe("GitHub Copilot");
+    expect(rows.protocol).toBe("GitHub Copilot CLI");
+  });
+
   it("uses Reconstruction run settings and discloses guidance text", () => {
     const presentation = buildInspectorMetadataPresentation(
       summary({ pipeline: "reconstruction", record_id: "rec_reconstruction_001" }),

@@ -117,11 +117,13 @@ def _has_files(path: Path) -> bool:
         return False
 
 
-def _agent_harness(record: dict[str, Any]) -> Literal["codex", "provider"] | None:
+def _agent_harness(
+    record: dict[str, Any],
+) -> Literal["codex", "claude", "copilot", "provider"] | None:
     value = _string(record.get("agent_harness"))
     return cast(
-        'Literal["codex", "provider"] | None',
-        value if value in {"codex", "provider"} else None,
+        'Literal["codex", "claude", "copilot", "provider"] | None',
+        value if value in {"codex", "claude", "copilot", "provider"} else None,
     )
 
 

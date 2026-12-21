@@ -101,7 +101,7 @@ class RecordSummaryResponse(BaseModel):
     viewer_asset_updated_at: str | None = None
     provider: str | None = None
     model_id: str | None = None
-    agent_harness: Literal["codex", "provider"] | None = None
+    agent_harness: Literal["codex", "claude", "copilot", "provider"] | None = None
     # Run settings: the selection source (`runtime_source`), the Provider wire protocol (None on
     # the Codex arm) and how the inspiration image reached the Author.
     runtime_source: str | None = None
@@ -285,7 +285,7 @@ class ReconstructionRecordSummaryResponse(BaseModel):
     viewer_asset_updated_at: str | None = None
     provider: str | None = None
     model_id: str | None = None
-    agent_harness: Literal["codex", "provider"] | None = None
+    agent_harness: Literal["codex", "claude", "copilot", "provider"] | None = None
     reasoning_effort: str | None = None
     thinking_level: str | None = None
     turn_count: int | None = None

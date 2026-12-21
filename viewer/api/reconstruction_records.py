@@ -1078,8 +1078,10 @@ class ReconstructionRecordStore:
         )
         raw_agent_harness = _string(record.get("agent_harness"))
         agent_harness = cast(
-            'Literal["codex", "provider"] | None',
-            raw_agent_harness if raw_agent_harness in {"codex", "provider"} else None,
+            'Literal["codex", "claude", "copilot", "provider"] | None',
+            raw_agent_harness
+            if raw_agent_harness in {"codex", "claude", "copilot", "provider"}
+            else None,
         )
         runtime_source = (
             _string(record.get("runtime_source"))

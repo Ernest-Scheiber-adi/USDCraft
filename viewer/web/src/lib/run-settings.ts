@@ -31,7 +31,7 @@ export type RunSettingRow = Readonly<{
 
 /** The run facts both products record; every field is optional so older shapes degrade to "--". */
 export type RunSettingsSource = Readonly<{
-  agent_harness?: "codex" | "provider" | null;
+  agent_harness?: "codex" | "claude" | "copilot" | "provider" | null;
   runtime_source?: string | null;
   api_style?: ProviderApiStyle | null;
   model_id?: string | null;
@@ -65,8 +65,18 @@ const SCALE_SOURCE_LABELS: Record<string, string> = {
 
 function protocolRow(source: RunSettingsSource): RunSettingRow {
   const runtimeSource = source.runtime_source ?? undefined;
-  if (source.agent_harness === "codex") {
-    return { key: "protocol", label: "Wire protocol", value: "Codex CLI", hint: runtimeSource };
+  const cliLabels = {
+    codex: "Codex CLI",
+    claude: "Claude Code CLI",
+    copilot: "GitHub Copilot CLI",
+  } as const;
+  if (source.agent_harness && source.agent_harness !== "provider") {
+    return {
+      key: "protocol",
+      label: "Wire protocol",
+      value: cliLabels[source.agent_harness],
+      hint: runtimeSource,
+    };
   }
   if (source.agent_harness === "provider") {
     const style = source.api_style ?? "responses";
@@ -83,7 +93,7 @@ function protocolRow(source: RunSettingsSource): RunSettingRow {
 function turnsRow(source: RunSettingsSource): RunSettingRow {
   const turns = source.turn_count;
   const used = turns != null ? `${turns}` : "--";
-  if (source.agent_harness === "codex") {
+  if (source.agent_harness && source.agent_harness !== "provider") {
     return { key: "turns", label: "Turns", value: `${used} · no turn limit` };
   }
   if (source.agent_harness === "provider" && source.max_turns != null) {

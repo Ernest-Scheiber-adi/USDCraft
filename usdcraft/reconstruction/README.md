@@ -44,6 +44,28 @@ uv run usdcraft reconstruction-codex mesh.glb --image photo.jpg --model <model> 
 uv run usdcraft reconstruction-codex-batch rows.csv --model <model> --reasoning <effort>
 ```
 
+## Running with GitHub Copilot CLI
+
+`reconstruction-copilot` runs the Author through an authenticated Copilot CLI session. Install and
+sign in to the CLI first; on Linux, its required shell commands run with the CLI's OS sandbox, so
+the sandbox prerequisites must be available in the environment (`copilot help sandbox` lists them).
+Configure the sandbox to grant the checked-out USDCraft source root read-only access through
+`sandbox.userPolicy.filesystem.readonlyPaths`; do not grant the checkout read/write access. Remove
+credentials from it or explicitly deny their paths before granting read access. The run workspace
+is the only project path that needs writes. Each run uses the CLI's minimum 30-credit cap.
+The command requires both `--model` and `--reasoning` and does not fall back to Codex or the API.
+
+```bash
+uv run usdcraft reconstruction-copilot mesh.glb --image photo.jpg \
+  --model <model> --reasoning <effort>
+```
+
+As with Codex, the default command prints a summary and fingerprint; confirm it on a later turn or
+use `--direct` when the user explicitly requests an immediate run. The first version does not
+support `--mesh-cleanup` or `--image-observation`. If the source needs a scale estimate, provide
+`--meters-per-unit`; Copilot does not delegate that estimate to Codex. There is no Copilot batch
+command yet.
+
 ## Reconstruction CSV
 
 Both batch commands read one object per row; paths resolve from the CSV's folder and empty cells
@@ -82,5 +104,6 @@ its working folder under `data/local/`; a run the agent declines stops with `sta
 
 - [`prompt.py`](prompt.py): the agent's task.
 - [`source.py`](source.py): reading and normalizing the source.
-- [`command.py`](command.py), [`provider_command.py`](provider_command.py): the Codex and API runs.
+- [`command.py`](command.py), [`provider_command.py`](provider_command.py): the agent-CLI and API
+  runs.
 - [`persist.py`](persist.py): storing the record.

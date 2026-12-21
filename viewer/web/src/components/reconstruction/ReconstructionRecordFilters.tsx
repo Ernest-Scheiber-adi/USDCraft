@@ -153,12 +153,19 @@ export function ReconstructionRecordFilters({
             onChange={(event) => {
               const value = event.target.value;
               const next: ReconstructionSourceFilter =
-                value === "codex" || value === "provider" ? value : null;
+                value === "codex" ||
+                value === "claude" ||
+                value === "copilot" ||
+                value === "provider"
+                  ? value
+                  : null;
               update({ sourceFilter: next });
             }}
           >
             <option value="all">All sources</option>
             <option value="codex">Codex</option>
+            <option value="claude">Claude Code</option>
+            <option value="copilot">GitHub Copilot</option>
             <option value="provider">Provider</option>
           </select>
         </div>

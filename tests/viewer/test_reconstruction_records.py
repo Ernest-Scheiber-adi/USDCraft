@@ -45,6 +45,7 @@ def _write_reconstruction_record(
     runtime_extra: dict | None = None,
     trace_lines: list[str] | None = None,
 ) -> None:
+    provider = "nvidia" if agent_harness == "provider" else f"{agent_harness}-cli"
     repo = StorageRepo(root)
     revision_dir = repo.layout.record_revision_dir(record_id, INITIAL_REVISION_ID)
     inputs = revision_dir / "inputs"
@@ -162,7 +163,7 @@ def _write_reconstruction_record(
         {
             "pipeline": "reconstruction",
             "runtime": {
-                "provider": "nvidia" if agent_harness == "provider" else "codex-cli",
+                "provider": provider,
                 "model_id": "test-model",
                 "reasoning_effort": "high",
                 **(runtime_extra or {}),
@@ -185,7 +186,7 @@ def _write_reconstruction_record(
             "rating": 4,
             "created_at": "2026-08-21T08:00:00Z",
             "updated_at": "2026-08-21T08:00:00Z",
-            "provider": "nvidia" if agent_harness == "provider" else "codex-cli",
+            "provider": provider,
             "model_id": "test-model",
             "reasoning_effort": "high",
             "agent_harness": agent_harness,
@@ -204,7 +205,7 @@ def _write_reconstruction_record(
             "creator": {
                 "agent": agent_harness,
                 "agent_harness": agent_harness,
-                "provider": "nvidia" if agent_harness == "provider" else "codex-cli",
+                "provider": provider,
             },
         },
     )
@@ -287,6 +288,15 @@ def test_reconstruction_store_projects_manifest_declared_inputs(tmp_path: Path) 
     assert cached_summaries[0].materialization_status == "contract_invalid"
     assert cached_summaries[0].materialization_validated is True
     assert cached_summaries[0].materialization_issues
+
+
+def test_reconstruction_store_projects_copilot_harness_and_provider(tmp_path: Path) -> None:
+    _write_reconstruction_record(tmp_path, agent_harness="copilot")
+    store = create_app(repo_root=tmp_path).state.reconstruction_record_store
+
+    summary = store.list_records()[0]
+    assert summary.agent_harness == "copilot"
+    assert summary.provider == "copilot-cli"
 
 
 def test_reconstruction_store_requires_workbench_and_pipeline_binding(tmp_path: Path) -> None:

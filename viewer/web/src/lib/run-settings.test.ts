@@ -120,6 +120,25 @@ describe("run settings", () => {
     expect(rows.batch).toBeUndefined();
   });
 
+  it("labels the Copilot CLI arm and its unbounded turns", () => {
+    const rows = byKey(
+      commonRunSettings({
+        agent_harness: "copilot",
+        runtime_source: "explicit_reconstruction_request",
+        model_id: "claude-sonnet-5.5",
+        reasoning_effort: "low",
+        turn_count: null,
+        max_turns: null,
+      }),
+    );
+    expect(rows.arm.value).toBe("GitHub Copilot");
+    expect(rows.protocol).toMatchObject({
+      value: "GitHub Copilot CLI",
+      hint: "explicit_reconstruction_request",
+    });
+    expect(rows.turns).toMatchObject({ label: "Turns", value: "-- · no turn limit" });
+  });
+
   it("expands present guidance and a custom request, and flags unrecorded guidance", () => {
     const custom = byKey(
       reconstructionRunSettings(

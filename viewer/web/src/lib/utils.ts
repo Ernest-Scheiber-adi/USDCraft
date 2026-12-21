@@ -22,8 +22,12 @@ export function cn(...inputs: ClassValue[]): string {
 }
 
 /** Display label of a recorded authoring harness; null when the record carries none. */
-export function agentHarnessLabel(harness: "codex" | "provider" | null | undefined): string | null {
+export function agentHarnessLabel(
+  harness: "codex" | "claude" | "copilot" | "provider" | null | undefined,
+): string | null {
   if (harness === "provider") return "Provider";
   if (harness === "codex") return "Codex";
+  if (harness === "claude") return "Claude Code";
+  if (harness === "copilot") return "GitHub Copilot";
   return null;
 }

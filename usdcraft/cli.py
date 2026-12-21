@@ -414,6 +414,9 @@ def _run_reconstruction(args: argparse.Namespace) -> int:
 
     root = _checkout_root(args.repo_root)
     load_repo_env(root)
+    # `reconstruction-codex` and its sibling agent-CLI commands differ only in this selector.
+    author_cli: Any = getattr(args, "author_cli", "codex")
+    provider = f"{author_cli}-cli"
     try:
         preflight = preflight_reconstruction(
             repo_root=root,
@@ -431,6 +434,7 @@ def _run_reconstruction(args: argparse.Namespace) -> int:
             reasoning=args.reasoning,
             label=args.label,
             keep_workspace=args.keep_workspace,
+            author_cli=author_cli,
         )
         if args.confirm_reconstruction is None and not args.direct:
             if args.json:
@@ -449,12 +453,12 @@ def _run_reconstruction(args: argparse.Namespace) -> int:
             args,
             exc,
             pipeline="reconstruction",
-            provider="codex-cli",
+            provider=provider,
             failure_label="Reconstruction",
             failure_context=reconstruction_failure_context,
         )
     return _single_run_succeeded(
-        args, result.to_dict(), root=root, pipeline="reconstruction", provider="codex-cli"
+        args, result.to_dict(), root=root, pipeline="reconstruction", provider=provider
     )
 
 
@@ -1383,6 +1387,69 @@ class _Parser(argparse.ArgumentParser):
         super().__init__(*args, **kwargs)
 
 
+def _add_reconstruction_agent_cli_parser(sub: Any, *, author_cli: str, agent: str) -> None:
+    """Register ``reconstruction-<author_cli>``: one Reconstruction run by an agent CLI.
+
+    The arms share every option; ``author_cli`` selects the CLI that runs the Author.
+    """
+
+    parser = sub.add_parser(
+        f"reconstruction-{author_cli}",
+        help=(
+            f"Reconstruct one object from a mesh and a photo with {agent}: first prints a summary "
+            "and fingerprint to confirm with --confirm-reconstruction, or starts with --direct."
+        ),
+    )
+    parser.add_argument("source", help="User-supplied source mesh/USD/point cloud.")
+    parser.add_argument(
+        "--image",
+        required=True,
+        help="A photo of the object being reconstructed.",
+    )
+    _add_source_frame_arguments(parser)
+    _add_reconstruction_harness_arguments(parser, provider=False)
+    parser.add_argument(
+        "--prompt",
+        help=(
+            "Optional request text: what to reconstruct, bound into the approval fingerprint. "
+            "Default: a fixed sentence naming the primary subject."
+        ),
+    )
+    parser.add_argument(
+        "--guidance",
+        help=("Your own notes for the agent."),
+    )
+    _add_photo_evidence_argument(parser)
+    _add_mesh_cleanup_argument(parser)
+    if author_cli == "codex":
+        model_help = (
+            "Explicit Codex model. Must be paired with --reasoning; otherwise Reconstruction "
+            "inherits the root Codex task runtime."
+        )
+        reasoning_help = "Explicit Codex reasoning effort. Must be paired with --model."
+    else:
+        model_help = f"{agent} model (required)."
+        reasoning_help = f"{agent} reasoning effort (required)."
+    parser.add_argument("--model", help=model_help)
+    parser.add_argument("--reasoning", help=reasoning_help)
+    parser.add_argument("--label", help="Display name of the record.")
+    _add_repo_root_argument(parser)
+    _add_keep_workspace_argument(parser)
+    reconstruction_authorization = parser.add_mutually_exclusive_group()
+    reconstruction_authorization.add_argument(
+        "--direct",
+        action="store_true",
+        help="Start right away, without the summary and confirmation step.",
+    )
+    reconstruction_authorization.add_argument(
+        "--confirm-reconstruction",
+        metavar="FINGERPRINT",
+        help="Start the run whose summary printed this FINGERPRINT.",
+    )
+    parser.add_argument("--json", action="store_true", help=_JSON_HELP)
+    parser.set_defaults(func=_run_reconstruction, author_cli=author_cli)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="usdcraft")
     parser.add_argument("--version", action="version", version=f"usdcraft {__version__}")
@@ -1540,61 +1607,9 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_output_arguments(reconstruction)
     reconstruction.set_defaults(func=_run_reconstruction_provider)
 
-    reconstruction_codex = sub.add_parser(
-        "reconstruction-codex",
-        help=(
-            "Reconstruct one object from a mesh and a photo with Codex: first prints a summary "
-            "and fingerprint to confirm with --confirm-reconstruction, or starts with --direct."
-        ),
-    )
-    reconstruction_codex.add_argument("source", help="User-supplied source mesh/USD/point cloud.")
-    reconstruction_codex.add_argument(
-        "--image",
-        required=True,
-        help="A photo of the object being reconstructed.",
-    )
-    _add_source_frame_arguments(reconstruction_codex)
-    _add_reconstruction_harness_arguments(reconstruction_codex, provider=False)
-    reconstruction_codex.add_argument(
-        "--prompt",
-        help=(
-            "Optional request text: what to reconstruct, bound into the approval fingerprint. "
-            "Default: a fixed sentence naming the primary subject."
-        ),
-    )
-    reconstruction_codex.add_argument(
-        "--guidance",
-        help=("Your own notes for the agent."),
-    )
-    _add_photo_evidence_argument(reconstruction_codex)
-    _add_mesh_cleanup_argument(reconstruction_codex)
-    reconstruction_codex.add_argument(
-        "--model",
-        help=(
-            "Explicit Codex model. Must be paired with --reasoning; otherwise Reconstruction "
-            "inherits the root Codex task runtime."
-        ),
-    )
-    reconstruction_codex.add_argument(
-        "--reasoning",
-        help="Explicit Codex reasoning effort. Must be paired with --model.",
-    )
-    reconstruction_codex.add_argument("--label", help="Display name of the record.")
-    _add_repo_root_argument(reconstruction_codex)
-    _add_keep_workspace_argument(reconstruction_codex)
-    reconstruction_authorization = reconstruction_codex.add_mutually_exclusive_group()
-    reconstruction_authorization.add_argument(
-        "--direct",
-        action="store_true",
-        help="Start right away, without the summary and confirmation step.",
-    )
-    reconstruction_authorization.add_argument(
-        "--confirm-reconstruction",
-        metavar="FINGERPRINT",
-        help="Start the run whose summary printed this FINGERPRINT.",
-    )
-    reconstruction_codex.add_argument("--json", action="store_true", help=_JSON_HELP)
-    reconstruction_codex.set_defaults(func=_run_reconstruction)
+    _add_reconstruction_agent_cli_parser(sub, author_cli="codex", agent="Codex")
+    _add_reconstruction_agent_cli_parser(sub, author_cli="claude", agent="Claude Code")
+    _add_reconstruction_agent_cli_parser(sub, author_cli="copilot", agent="GitHub Copilot CLI")
 
     reconstruction_batch = sub.add_parser(
         "reconstruction-batch",

@@ -102,12 +102,19 @@ export function RecordFilters({ models, hasUnknownModel }: RecordFiltersProps): 
             onChange={(event) => {
               const value = event.target.value;
               const nextSource: SourceFilter =
-                value === "codex" || value === "provider" ? value : null;
+                value === "codex" ||
+                value === "claude" ||
+                value === "copilot" ||
+                value === "provider"
+                  ? value
+                  : null;
               dispatch({ type: "SET_SOURCE_FILTER", payload: nextSource });
             }}
           >
             <option value="all">All sources</option>
             <option value="codex">Codex</option>
+            <option value="claude">Claude Code</option>
+            <option value="copilot">GitHub Copilot</option>
             <option value="provider">Provider</option>
           </select>
         </div>

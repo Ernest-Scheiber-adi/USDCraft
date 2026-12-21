@@ -72,9 +72,9 @@ class ReconstructionAuthoringIdentity:
     ``required_trace_files`` names the subset that must exist for a completed run.
     """
 
-    agent_harness: Literal["codex", "provider"]
-    # The Codex arm is `codex-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
-    provider: Literal["codex-cli", "nvidia", "openai"]
+    agent_harness: Literal["codex", "claude", "copilot", "provider"]
+    # An agent-CLI arm is `<cli>-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
+    provider: Literal["codex-cli", "claude-cli", "copilot-cli", "nvidia", "openai"]
     trace_prefix: str
     trace_files: Mapping[str, str]
     required_trace_files: tuple[str, ...]
@@ -101,6 +101,54 @@ CODEX_RECONSTRUCTION_AUTHORING = ReconstructionAuthoringIdentity(
         ".codex-run/stderr.log",
     ),
 )
+# The Claude arm writes the same run files as the Codex arm (see ``usdcraft.pipeline.claude``);
+# only their archived names differ.
+CLAUDE_RECONSTRUCTION_AUTHORING = ReconstructionAuthoringIdentity(
+    agent_harness="claude",
+    provider="claude-cli",
+    trace_prefix="claude",
+    trace_files={
+        ".codex-run/stdout.jsonl": "claude_events.jsonl",
+        ".codex-run/final.json": "claude_final.json",
+        ".codex-run/stderr.log": "claude_stderr.log",
+        ".codex-run/timeline.jsonl": "claude_timeline.jsonl",
+        ".codex-run/trace_errors.log": "claude_trace_errors.log",
+    },
+    required_trace_files=CODEX_RECONSTRUCTION_AUTHORING.required_trace_files,
+)
+COPILOT_RECONSTRUCTION_AUTHORING = ReconstructionAuthoringIdentity(
+    agent_harness="copilot",
+    provider="copilot-cli",
+    trace_prefix="copilot",
+    trace_files={
+        ".codex-run/stdout.jsonl": "copilot_events.jsonl",
+        ".codex-run/final.json": "copilot_final.json",
+        ".codex-run/stderr.log": "copilot_stderr.log",
+        ".codex-run/timeline.jsonl": "copilot_timeline.jsonl",
+        ".codex-run/trace_errors.log": "copilot_trace_errors.log",
+        ".codex-run/copilot_usage.json": "copilot_usage.json",
+    },
+    required_trace_files=(
+        *CODEX_RECONSTRUCTION_AUTHORING.required_trace_files,
+        ".codex-run/copilot_usage.json",
+    ),
+)
+AGENT_CLI_RECONSTRUCTION_AUTHORING: dict[str, ReconstructionAuthoringIdentity] = {
+    "codex": CODEX_RECONSTRUCTION_AUTHORING,
+    "claude": CLAUDE_RECONSTRUCTION_AUTHORING,
+    "copilot": COPILOT_RECONSTRUCTION_AUTHORING,
+}
+
+
+def agent_cli_reconstruction_authoring(author_cli: str) -> ReconstructionAuthoringIdentity:
+    """The authoring identity of an agent-CLI arm."""
+
+    try:
+        return AGENT_CLI_RECONSTRUCTION_AUTHORING[author_cli]
+    except KeyError:
+        raise ValueError(f"Unknown Reconstruction author CLI: {author_cli!r}.") from None
+
+
 NVIDIA_PROVIDER_RECONSTRUCTION_AUTHORING = ReconstructionAuthoringIdentity(
     agent_harness="provider",
     provider="nvidia",
@@ -1503,7 +1551,11 @@ def _copy_evidence(
 
 
 __all__ = [
+    "AGENT_CLI_RECONSTRUCTION_AUTHORING",
+    "CLAUDE_RECONSTRUCTION_AUTHORING",
     "CODEX_RECONSTRUCTION_AUTHORING",
+    "COPILOT_RECONSTRUCTION_AUTHORING",
+    "agent_cli_reconstruction_authoring",
     "NVIDIA_PROVIDER_RECONSTRUCTION_AUTHORING",
     "ReconstructionAuthoringIdentity",
     "REVISION_ID",

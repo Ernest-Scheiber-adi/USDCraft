@@ -20,7 +20,7 @@
 
 import type { PlaybackDocument } from "@/lib/simulation-playback";
 
-export type AgentHarness = "codex" | "provider";
+export type AgentHarness = "codex" | "claude" | "copilot" | "provider";
 export type SourceFilter = AgentHarness | null;
 
 export type InputKind = "text" | "text_image";

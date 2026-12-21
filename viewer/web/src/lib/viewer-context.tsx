@@ -84,7 +84,12 @@ function readInitialUrlState(): Pick<
         : null;
   const sourceValue = params.get("source");
   const sourceFilter: SourceFilter =
-    sourceValue === "codex" || sourceValue === "provider" ? sourceValue : null;
+    sourceValue === "codex" ||
+    sourceValue === "claude" ||
+    sourceValue === "copilot" ||
+    sourceValue === "provider"
+      ? sourceValue
+      : null;
   return {
     selectedRecordId: params.get("record")?.trim() || null,
     selectedInspectorTab: tab && INSPECTOR_TABS.has(tab) ? tab : "inspect",

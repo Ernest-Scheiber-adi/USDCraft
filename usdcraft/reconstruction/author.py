@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Mapping, Sequence, TypedDict
+from typing import Any, Mapping, Sequence, TypedDict
 
 from usdcraft.pipeline.codex import (
     CLEAN_CONTEXT_DISABLED_CODEX_FEATURES,
@@ -25,7 +25,7 @@ from usdcraft.pipeline.codex import (
     run_codex_task,
 )
 from usdcraft.pipeline.contracts import CodexRunResult
-from usdcraft.reconstruction.contract import ReconstructionRequest
+from usdcraft.reconstruction.contract import AuthorCli, ReconstructionRequest
 from usdcraft.reconstruction.workspace import ReconstructionAuthorWorkspace
 
 # The shared clean-context set, also used by the Generation Codex Author.
@@ -54,11 +54,39 @@ def run_reconstruction_author(
     env_overrides: Mapping[str, str] | None = None,
     process_runner: ProcessRunner | None = None,
     source_usd_path: Path | None = None,
+    author_cli: AuthorCli = "codex",
+    allowed_shell_prefixes: Sequence[str] = (),
 ) -> CodexRunResult:
-    """Run one fresh Author with the semantic image (and the photo close-up and baseline)."""
+    """Run one fresh Author with the semantic image (and the photo close-up and baseline).
+
+    ``author_cli`` selects the agent CLI. ``allowed_shell_prefixes`` are the command prefixes an
+    arm without an OS sandbox lets the Author's shell run (the Codex arm ignores them).
+    """
 
     if workspace.repo_root != request.repo_root:
         raise ValueError("Reconstruction Author workspace and request use different repositories.")
+    if author_cli == "claude":
+        return _run_claude_author(
+            request,
+            workspace,
+            prompt=prompt,
+            executable=executable,
+            env_overrides=env_overrides,
+            process_runner=process_runner,
+            allowed_shell_prefixes=allowed_shell_prefixes,
+        )
+    if author_cli == "copilot":
+        return _run_copilot_author(
+            request,
+            workspace,
+            prompt=prompt,
+            executable=executable,
+            env_overrides=env_overrides,
+            process_runner=process_runner,
+            allowed_shell_prefixes=allowed_shell_prefixes,
+        )
+    if author_cli != "codex":
+        raise ValueError(f"Unknown Reconstruction author CLI: {author_cli!r}.")
     common: _CodexTaskKwargs = {
         "prompt": prompt,
         "attached_images": workspace.attached_images,
@@ -83,6 +111,74 @@ def run_reconstruction_author(
             process_runner=process_runner,
             **common,
         )
+
+
+def _run_claude_author(
+    request: ReconstructionRequest,
+    workspace: ReconstructionAuthorWorkspace,
+    *,
+    prompt: str,
+    executable: str | None,
+    env_overrides: Mapping[str, str] | None,
+    process_runner: ProcessRunner | None,
+    allowed_shell_prefixes: Sequence[str],
+) -> CodexRunResult:
+    """The Claude Code Author: same task and workspace, permission rules instead of a sandbox."""
+
+    from usdcraft.pipeline.claude import run_claude_task
+    from usdcraft.reconstruction.render_service import CandidateRenderService
+
+    kwargs: dict[str, Any] = {
+        "prompt": prompt,
+        "attached_images": workspace.attached_images,
+        "executable": executable,
+        "env_overrides": env_overrides,
+        "workspace_environment_variable": "USDCRAFT_RECONSTRUCTION_WORKSPACE",
+        "unavailable_message": (
+            "Claude Reconstruction requires the `claude` executable; install and sign in to "
+            "Claude Code or set USDCRAFT_CLAUDE_BIN."
+        ),
+        "allowed_shell_prefixes": allowed_shell_prefixes,
+        # The task names SDK references by repository-relative path; the Author may read them.
+        "read_only_dirs": (request.repo_root / "sdk",),
+    }
+    if process_runner is not None:
+        kwargs["process_runner"] = process_runner
+    with CandidateRenderService(workspace.root):
+        return run_claude_task(request, workspace, **kwargs)
+
+
+def _run_copilot_author(
+    request: ReconstructionRequest,
+    workspace: ReconstructionAuthorWorkspace,
+    *,
+    prompt: str,
+    executable: str | None,
+    env_overrides: Mapping[str, str] | None,
+    process_runner: ProcessRunner | None,
+    allowed_shell_prefixes: Sequence[str],
+) -> CodexRunResult:
+    """The Copilot Author, with the CLI's OS sandbox required for shell tools."""
+
+    from usdcraft.pipeline.copilot import run_copilot_task
+    from usdcraft.reconstruction.render_service import CandidateRenderService
+
+    kwargs: dict[str, Any] = {
+        "prompt": prompt,
+        "attached_images": workspace.attached_images,
+        "executable": executable,
+        "env_overrides": env_overrides,
+        "workspace_environment_variable": "USDCRAFT_RECONSTRUCTION_WORKSPACE",
+        "unavailable_message": (
+            "Copilot Reconstruction requires the `copilot` executable; install/sign in to "
+            "GitHub Copilot CLI or set USDCRAFT_COPILOT_BIN."
+        ),
+        "allowed_shell_prefixes": allowed_shell_prefixes,
+    }
+    if process_runner is not None:
+        kwargs["process_runner"] = process_runner
+    with CandidateRenderService(workspace.root):
+        return run_copilot_task(request, workspace, **kwargs)
 
 
 __all__ = [

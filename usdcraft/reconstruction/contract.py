@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from storage.artifact_contract import RECONSTRUCTION_SEMANTIC_PROVENANCE_ROLE
 from usdcraft.pipeline.contracts import CodexRuntimeSelection
@@ -28,6 +28,10 @@ from usdcraft.reconstruction.axial import AGENT_CORE_TEXT_MAX_BYTES
 from usdcraft.reconstruction.default_prompt import resolve_reconstruction_prompt
 from usdcraft.reconstruction.harness_policy import ReconstructionHarnessPolicy
 from usdcraft.values import normalize_reasoning_level
+
+# The agent CLIs that can run the Author. ``codex`` is the original arm; the others plug in beside
+# it (``usdcraft.reconstruction.author``).
+AuthorCli = Literal["codex", "claude", "copilot"]
 
 RECONSTRUCTION_SCHEMA_VERSION = 1
 RECONSTRUCTION_PIPELINE = "reconstruction"
@@ -310,6 +314,8 @@ class ReconstructionPreflight:
     fingerprint: str
     # The registered photo package, manifest first; empty for a plain Reconstruction.
     photo_evidence: tuple[ReconstructionInputIdentity, ...] = ()
+    # The agent CLI that runs the Author; ``codex_executable`` is that CLI's executable.
+    author_cli: AuthorCli = "codex"
 
     @property
     def workspace_base(self) -> Path:
@@ -354,6 +360,9 @@ class ReconstructionPreflight:
                 },
             },
         }
+        if self.author_cli != "codex":
+            # Left out for Codex so that existing Codex fingerprints do not change.
+            payload["execution"]["author_cli"] = self.author_cli
         if self.photo_evidence:
             from usdcraft.reconstruction.photo_evidence import semantic_layout
 
