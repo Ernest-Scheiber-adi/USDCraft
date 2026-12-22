@@ -91,6 +91,9 @@ Inputs: text, one reference image (`--image`), or both.
 - **Via Codex** (no API key, no time limit): `usdcraft generation-codex`, using the confirmation
   steps below. When the user asks to start directly, add `--direct` instead.
   `generation-codex-batch <csv>` runs a CSV directly.
+- **Via Claude Code:** `usdcraft generation-claude ... --model <model> --reasoning <effort>`, with
+  the same confirmation steps or `--direct`; no batch command. Limits:
+  [`usdcraft/generation/README.md`](usdcraft/generation/README.md#running-with-claude-code).
 
 Inside Codex, the Codex commands use the conversation's model and reasoning effort; otherwise, or
 when the user names others, pass `--model` and `--reasoning` together.

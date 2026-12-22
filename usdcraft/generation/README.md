@@ -64,6 +64,25 @@ Without `--model` and `--reasoning`, a run started inside Codex uses the convers
 `--validate-only` checks the CSV without running it. With an API key each row may take up to 32
 minutes (`--run-timeout SECONDS`, `0` for no limit); a timed-out row keeps its working folder.
 
+## Running with Claude Code
+
+`generation-claude` runs the same Author through the Claude Code CLI, on your Claude Code sign-in
+(no API key). It prints the same summary and fingerprint first; confirm with
+`--confirm-generation <fingerprint>` or start with `--direct`.
+
+```bash
+uv run usdcraft generation-claude "a desk lamp" --model sonnet --reasoning medium --direct
+uv run usdcraft generation-claude --image photo.jpg --model sonnet --reasoning medium --direct
+```
+
+- **Required options:** `--model` (a Claude Code model name or alias) and `--reasoning` (`low`,
+  `medium`, `high`, `xhigh` or `max`). There is no Codex session to inherit them from.
+- **Not supported yet:** `--image-observation` and a batch command. Neither falls back to Codex or
+  the API.
+- **Everything else** (prerequisites, confinement to the workspace, how images reach the Author,
+  the `claude-cli` record identity and its `claude_*` trace files) is as described for
+  [`reconstruction-claude`](../reconstruction/README.md#running-with-claude-code).
+
 ## Results
 
 A successful run prints the new `record_id`; the record holds the `model.py`, its inputs and the

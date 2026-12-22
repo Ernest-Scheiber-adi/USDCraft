@@ -275,6 +275,8 @@ def _run_generation(args: argparse.Namespace) -> int:
 
     root = _checkout_root(args.repo_root)
     load_repo_env(root)
+    author_cli: Any = getattr(args, "author_cli", "codex")
+    provider = f"{author_cli}-cli"
     try:
         preflight = preflight_generation(
             repo_root=root,
@@ -285,6 +287,7 @@ def _run_generation(args: argparse.Namespace) -> int:
             label=args.label,
             keep_workspace=args.keep_workspace,
             image_observation=args.image_observation,
+            author_cli=author_cli,
         )
         if args.confirm_generation is None and not args.direct:
             if args.json:
@@ -303,12 +306,12 @@ def _run_generation(args: argparse.Namespace) -> int:
             args,
             exc,
             pipeline="generation",
-            provider="codex-cli",
+            provider=provider,
             failure_label="Generation",
             failure_context=generation_failure_context,
         )
     return _single_run_succeeded(
-        args, result.to_dict(), root=root, pipeline="generation", provider="codex-cli"
+        args, result.to_dict(), root=root, pipeline="generation", provider=provider
     )
 
 
@@ -1387,6 +1390,63 @@ class _Parser(argparse.ArgumentParser):
         super().__init__(*args, **kwargs)
 
 
+def _add_generation_agent_cli_parser(sub: Any, *, author_cli: str, agent: str) -> None:
+    """Register ``generation-<author_cli>``: one Generation run by an agent CLI.
+
+    The arms share every option; ``author_cli`` selects the CLI that runs the Author.
+    """
+
+    parser = sub.add_parser(
+        f"generation-{author_cli}",
+        help=(
+            f"Generate one asset with {agent} from text and/or one image: first prints a summary "
+            "and fingerprint to confirm with --confirm-generation, or starts with --direct."
+        ),
+    )
+    parser.add_argument(
+        "prompt",
+        nargs="?",
+        help=(
+            "Optional asset/function specification. With --image and no text, Generation uses "
+            "the standard complete simulator-ready image prompt."
+        ),
+    )
+    parser.add_argument("--image", help="Optional inspiration image; never ground truth.")
+    _add_image_observation_argument(parser)
+    if author_cli == "codex":
+        model_help = (
+            "Explicit Codex model. Must be paired with --reasoning; otherwise Generation "
+            "inherits the root Codex task runtime."
+        )
+        reasoning_help = (
+            "Explicit Codex reasoning effort, preserved verbatim. Must be paired with --model."
+        )
+    else:
+        model_help = f"{agent} model, for example sonnet or opus. Required."
+        reasoning_help = f"{agent} effort: low, medium, high, xhigh or max. Required."
+    parser.add_argument("--model", help=model_help)
+    parser.add_argument("--reasoning", default=None, help=reasoning_help)
+    parser.add_argument(
+        "--label",
+        help="Display name of the record.",
+    )
+    _add_repo_root_argument(parser)
+    _add_keep_workspace_argument(parser)
+    authorization = parser.add_mutually_exclusive_group()
+    authorization.add_argument(
+        "--direct",
+        action="store_true",
+        help="Start right away, without the summary and confirmation step.",
+    )
+    authorization.add_argument(
+        "--confirm-generation",
+        metavar="FINGERPRINT",
+        help="Start the run whose summary printed this FINGERPRINT.",
+    )
+    parser.add_argument("--json", action="store_true", help=_JSON_HELP)
+    parser.set_defaults(func=_run_generation, author_cli=author_cli)
+
+
 def _add_reconstruction_agent_cli_parser(sub: Any, *, author_cli: str, agent: str) -> None:
     """Register ``reconstruction-<author_cli>``: one Reconstruction run by an agent CLI.
 
@@ -1496,54 +1556,8 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_output_arguments(generation)
     generation.set_defaults(func=_run_generation_provider)
 
-    generation_codex = sub.add_parser(
-        "generation-codex",
-        help=(
-            "Generate one asset with Codex from text and/or one image: first prints a summary "
-            "and fingerprint to confirm with --confirm-generation, or starts with --direct."
-        ),
-    )
-    generation_codex.add_argument(
-        "prompt",
-        nargs="?",
-        help=(
-            "Optional asset/function specification. With --image and no text, Generation uses "
-            "the standard complete simulator-ready image prompt."
-        ),
-    )
-    generation_codex.add_argument("--image", help="Optional inspiration image; never ground truth.")
-    _add_image_observation_argument(generation_codex)
-    generation_codex.add_argument(
-        "--model",
-        help=(
-            "Explicit Codex model. Must be paired with --reasoning; otherwise Generation "
-            "inherits the root Codex task runtime."
-        ),
-    )
-    generation_codex.add_argument(
-        "--reasoning",
-        default=None,
-        help=("Explicit Codex reasoning effort, preserved verbatim. Must be paired with --model."),
-    )
-    generation_codex.add_argument(
-        "--label",
-        help="Display name of the record.",
-    )
-    _add_repo_root_argument(generation_codex)
-    _add_keep_workspace_argument(generation_codex)
-    generation_authorization = generation_codex.add_mutually_exclusive_group()
-    generation_authorization.add_argument(
-        "--direct",
-        action="store_true",
-        help="Start right away, without the summary and confirmation step.",
-    )
-    generation_authorization.add_argument(
-        "--confirm-generation",
-        metavar="FINGERPRINT",
-        help="Start the run whose summary printed this FINGERPRINT.",
-    )
-    generation_codex.add_argument("--json", action="store_true", help=_JSON_HELP)
-    generation_codex.set_defaults(func=_run_generation)
+    _add_generation_agent_cli_parser(sub, author_cli="codex", agent="Codex")
+    _add_generation_agent_cli_parser(sub, author_cli="claude", agent="Claude Code")
 
     generation_batch = sub.add_parser(
         "generation-batch",

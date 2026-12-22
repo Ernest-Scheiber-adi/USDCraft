@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -56,6 +57,19 @@ CLAUDE_EFFORT_LEVELS: frozenset[str] = frozenset({"low", "medium", "high", "xhig
 def claude_executable(environ: Mapping[str, str] | None = None) -> str:
     env = os.environ if environ is None else environ
     return str(env.get(CLAUDE_EXECUTABLE_ENV) or "").strip() or "claude"
+
+
+def resolved_claude_executable(environ: Mapping[str, str] | None = None) -> str:
+    """The configured Claude Code executable as an absolute path when it can be found."""
+
+    env = os.environ if environ is None else environ
+    configured = claude_executable(env)
+    resolved = shutil.which(configured, path=env.get("PATH"))
+    if resolved is not None:
+        return str(Path(resolved).resolve())
+    if "/" in configured or "\\" in configured:
+        return str(Path(configured).expanduser().resolve())
+    return configured
 
 
 def build_claude_task_command(

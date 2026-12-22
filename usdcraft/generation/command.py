@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import shlex
 import shutil
 import sys
 from collections.abc import Mapping
@@ -32,14 +33,18 @@ from usdcraft._images import validate_decodable_image
 from usdcraft.compile import compile_model
 from usdcraft.generation.candidate_render import inspection_summary
 from usdcraft.generation.codex import run_codex
-from usdcraft.generation.contract import GenerationPreflight, GenerationRequest
+from usdcraft.generation.contract import AuthorCli, GenerationPreflight, GenerationRequest
 from usdcraft.generation.default_prompt import resolve_generation_prompt
 from usdcraft.generation.observation import (
     ImageObservationError,
     render_inventory_for_prompt,
     run_generation_image_observation,
 )
-from usdcraft.generation.persist import REVISION_ID, persist_generation
+from usdcraft.generation.persist import (
+    AGENT_CLI_AUTHORING_IDENTITY,
+    REVISION_ID,
+    persist_generation,
+)
 from usdcraft.generation.prompt import build_generation_prompt
 from usdcraft.generation.workspace import GenerationWorkspace, create_generation_workspace
 from usdcraft.pipeline.contracts import CodexCompletionStatus
@@ -94,6 +99,57 @@ def record_generation_refusal(
 
 class GenerationApprovalError(RuntimeError):
     pass
+
+
+class GenerationAuthorCliError(ValueError):
+    """The request asks an agent-CLI arm for something that arm does not support."""
+
+
+_AUTHOR_CLI_NAMES = {"codex": "Codex", "claude": "Claude Code"}
+
+
+def _pipeline_label(author_cli: str) -> str:
+    return "Generation " + _AUTHOR_CLI_NAMES.get(author_cli, author_cli).split()[0]
+
+
+def _author_cli_executable(author_cli: str, environ: Mapping[str, str] | None) -> str:
+    if author_cli == "codex":
+        return _codex_executable(environ)
+    if author_cli != "claude":
+        raise GenerationAuthorCliError(f"Unknown Generation author CLI: {author_cli!r}.")
+    from usdcraft.pipeline.claude import resolved_claude_executable
+
+    return resolved_claude_executable(environ)
+
+
+def _require_supported_by_author_cli(
+    author_cli: str,
+    *,
+    model: str | None,
+    reasoning: str | None,
+    image_observation: bool,
+) -> None:
+    """Refuse, before anything runs, what a non-Codex agent-CLI arm lacks.
+
+    Model selection from Codex's own state and the image-observation Agent start Codex themselves;
+    they are refused instead of silently run through Codex.
+    """
+
+    if author_cli == "codex":
+        return
+    command = f"generation-{author_cli}"
+    if model is None or reasoning is None:
+        raise GenerationAuthorCliError(f"{command} requires both --model and --reasoning.")
+    if image_observation:
+        raise GenerationAuthorCliError(f"{command} does not support --image-observation yet.")
+    if author_cli == "claude":
+        from usdcraft.pipeline.claude import CLAUDE_EFFORT_LEVELS
+
+        if reasoning not in CLAUDE_EFFORT_LEVELS:
+            raise GenerationAuthorCliError(
+                f"{command} --reasoning must be one of {sorted(CLAUDE_EFFORT_LEVELS)}, "
+                f"got {reasoning!r}."
+            )
 
 
 class GenerationInputChangedError(RuntimeError):
@@ -160,9 +216,16 @@ def preflight_generation(
     scaffold_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     codex_home: Path | None = None,
+    author_cli: AuthorCli = "codex",
 ) -> GenerationPreflight:
     """Build one fully resolved, zero-write Generation plan for user approval."""
 
+    _require_supported_by_author_cli(
+        author_cli,
+        model=model,
+        reasoning=reasoning,
+        image_observation=image_observation,
+    )
     repo_root = Path(repo_root).expanduser().resolve()
     resolved_image = Path(image).expanduser().resolve() if image is not None else None
     if resolved_image is not None:
@@ -201,9 +264,10 @@ def preflight_generation(
         scaffold_path=resolved_scaffold,
         scaffold_sha256=sha256_file(resolved_scaffold),
         image_sha256=image_sha256,
-        codex_executable=_codex_executable(environ),
+        codex_executable=_author_cli_executable(author_cli, environ),
         python_executable=str(Path(sys.executable).expanduser().absolute()),
         fingerprint="",
+        author_cli=author_cli,
     )
     return replace(draft, fingerprint=fingerprint_generation_preflight(draft))
 
@@ -307,10 +371,11 @@ def execute_generation(
     request = preflight.request
     # Roll back any promotion a previous crashed run left half-committed before starting.
     promotion_recovery = recover_pending_promotions(StorageRepo(request.repo_root))
+    author_cli = preflight.author_cli
     stage_timer = (
-        StageTimer(pipeline="Generation Codex", log=progress)
+        StageTimer(pipeline=_pipeline_label(author_cli), log=progress)
         if progress is not None
-        else StageTimer(pipeline="Generation Codex")
+        else StageTimer(pipeline=_pipeline_label(author_cli))
     )
     with stage_timer.stage("freeze"):
         workspace = create_generation_workspace(
@@ -383,6 +448,7 @@ def execute_generation(
             check_command=check_command,
             compile_command=compile_command,
             render_command=(preflight.python_executable, "-m", "usdcraft.cli", "generation-render"),
+            agent_name=_AUTHOR_CLI_NAMES[author_cli],
             image_observation_text=(
                 render_inventory_for_prompt(image_observation.inventory)
                 if image_observation is not None
@@ -390,12 +456,26 @@ def execute_generation(
             ),
         )
         with stage_timer.stage("author"):
-            codex_result = run_codex(
-                request,
-                workspace,
-                prompt=task,
-                executable=preflight.codex_executable,
-            )
+            if author_cli == "claude":
+                from usdcraft.generation.claude import run_claude
+
+                codex_result = run_claude(
+                    request,
+                    workspace,
+                    prompt=task,
+                    executable=preflight.codex_executable,
+                    # The one program the task tells the Author to run: this USDCraft CLI.
+                    allowed_shell_prefixes=(
+                        shlex.join((preflight.python_executable, "-m", "usdcraft.cli")),
+                    ),
+                )
+            else:
+                codex_result = run_codex(
+                    request,
+                    workspace,
+                    prompt=task,
+                    executable=preflight.codex_executable,
+                )
         if codex_result.final_message.status is CodexCompletionStatus.BLOCKED:
             summary = codex_result.final_message.summary
             raise GenerationBlockedError(
@@ -403,7 +483,7 @@ def execute_generation(
                 workspace.root,
                 refusal_path=record_generation_refusal(
                     repo_root=request.repo_root,
-                    arm="codex",
+                    arm=author_cli,
                     run_id=workspace.run_id,
                     prompt=request.prompt,
                     image_path=request.image_path,
@@ -442,6 +522,11 @@ def execute_generation(
                 else "disabled"
             ),
         }
+        if author_cli == "claude":
+            from usdcraft.pipeline.claude import claude_run_summary
+
+            runtime_report["author_cli"] = author_cli
+            runtime_report["claude"] = claude_run_summary(codex_result.stdout)
         with stage_timer.stage("persist"):
             record_dir = persist_generation(
                 repo_root=request.repo_root,
@@ -453,6 +538,7 @@ def execute_generation(
                 workspace_dir=workspace.root,
                 runtime_report=runtime_report,
                 artifacts=artifacts,
+                authoring_identity=AGENT_CLI_AUTHORING_IDENTITY[author_cli],
             )
         model_path = record_dir / "revisions" / REVISION_ID / "model.py"
         warnings = list(artifacts.warnings)
@@ -480,6 +566,7 @@ def execute_generation(
             workspace_dir=retained_workspace,
             warnings=tuple(warnings),
             run_id=workspace.run_id,
+            provider=f"{author_cli}-cli",
         )
     except BaseException as exc:
         _attach_failure_context(exc, workspace=workspace)
@@ -488,6 +575,7 @@ def execute_generation(
 
 __all__ = [
     "GenerationApprovalError",
+    "GenerationAuthorCliError",
     "GenerationBlockedError",
     "record_generation_refusal",
     "GenerationFailureContext",

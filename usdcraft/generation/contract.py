@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from storage.artifact_contract import (
     COMPILE_REPORT_SCHEMA_VERSION,
@@ -33,6 +33,9 @@ from usdcraft.pipeline.contracts import (
     _normalized_nonempty,
 )
 from usdcraft.values import normalize_reasoning_level
+
+# The agent CLI that runs the Author; same values as Reconstruction's ``AuthorCli``.
+AuthorCli = Literal["codex", "claude", "copilot"]
 
 
 class GenerationInputKind(StrEnum):
@@ -174,6 +177,8 @@ class GenerationPreflight:
     codex_executable: str
     python_executable: str
     fingerprint: str
+    # ``codex_executable`` holds the executable of this CLI, whichever it is.
+    author_cli: AuthorCli = "codex"
 
     @property
     def workspace_base(self) -> Path:
@@ -194,6 +199,13 @@ class GenerationPreflight:
         return generation_object_name(prompt=self.request.prompt, label=self.label)
 
     def fingerprint_payload(self) -> dict[str, Any]:
+        payload = self._codex_arm_fingerprint_payload()
+        if self.author_cli != "codex":
+            # Absent on the Codex arm, so its fingerprints are unchanged.
+            payload["execution"]["author_cli"] = self.author_cli
+        return payload
+
+    def _codex_arm_fingerprint_payload(self) -> dict[str, Any]:
         return {
             "schema_version": 3,
             "pipeline": "generation",

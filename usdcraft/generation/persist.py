@@ -62,24 +62,26 @@ class RuntimeSelection(Protocol):
 class GenerationAuthoringIdentity:
     """Identify the authoring arm without changing the shared Generation contract."""
 
-    agent_harness: Literal["codex", "provider"]
-    # The Codex arm is `codex-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
-    provider: Literal["codex-cli", "nvidia", "openai"]
+    agent_harness: Literal["codex", "claude", "provider"]
+    # An agent-CLI arm is `<cli>-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
+    provider: Literal["codex-cli", "claude-cli", "nvidia", "openai"]
 
     def __post_init__(self) -> None:
-        if self.agent_harness not in {"codex", "provider"}:
-            raise ValueError("agent_harness must be 'codex' or 'provider'.")
+        if self.agent_harness not in {"codex", "claude", "provider"}:
+            raise ValueError("agent_harness must be 'codex', 'claude' or 'provider'.")
         if self.agent_harness == "codex" and self.provider != "codex-cli":
             raise ValueError("'codex' authoring requires provider 'codex-cli'.")
+        if self.agent_harness == "claude" and self.provider != "claude-cli":
+            raise ValueError("'claude' authoring requires provider 'claude-cli'.")
         if self.agent_harness == "provider" and self.provider not in {"nvidia", "openai"}:
             raise ValueError("'provider' authoring requires provider 'nvidia' or 'openai'.")
 
     @property
-    def agent(self) -> Literal["codex", "provider"]:
+    def agent(self) -> Literal["codex", "claude", "provider"]:
         return self.agent_harness
 
     @property
-    def trace_prefix(self) -> Literal["codex", "provider"]:
+    def trace_prefix(self) -> Literal["codex", "claude", "provider"]:
         return self.agent_harness
 
     def to_dict(self) -> dict[str, str]:
@@ -94,6 +96,15 @@ CODEX_AUTHORING_IDENTITY = GenerationAuthoringIdentity(
     agent_harness="codex",
     provider="codex-cli",
 )
+CLAUDE_AUTHORING_IDENTITY = GenerationAuthoringIdentity(
+    agent_harness="claude",
+    provider="claude-cli",
+)
+# The authoring identity of each agent-CLI arm, keyed by the preflight's ``author_cli``.
+AGENT_CLI_AUTHORING_IDENTITY: dict[str, GenerationAuthoringIdentity] = {
+    "codex": CODEX_AUTHORING_IDENTITY,
+    "claude": CLAUDE_AUTHORING_IDENTITY,
+}
 NVIDIA_PROVIDER_AUTHORING_IDENTITY = GenerationAuthoringIdentity(
     agent_harness="provider",
     provider="nvidia",
@@ -133,8 +144,10 @@ def _default_trace_sources(
     identity: GenerationAuthoringIdentity,
 ) -> tuple[dict[str, Path], dict[str, Path]]:
     prefix = identity.trace_prefix
-    run_dir = workspace_dir / f".{prefix}-run"
-    event_source = "stdout.jsonl" if prefix == "codex" else "events.jsonl"
+    # The agent-CLI arms share the Codex run directory and its file names.
+    agent_cli = prefix != "provider"
+    run_dir = workspace_dir / (".codex-run" if agent_cli else f".{prefix}-run")
+    event_source = "stdout.jsonl" if agent_cli else "events.jsonl"
     primary = {
         f"{prefix}_task.md": workspace_dir / "TASK.md",
         f"{prefix}_events.jsonl": run_dir / event_source,
